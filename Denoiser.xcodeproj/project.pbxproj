@@ -23,7 +23,12 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		5584947030B4CC5C00B877FE /* Denoiser */ = {
+		5525E40330B4E1790084DB8B /* Dependencies */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Dependencies;
+			sourceTree = "<group>";
+		};
+		55C250E730B8C0A900C36D21 /* Denoiser */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Denoiser;
 			sourceTree = "<group>";
@@ -44,7 +49,8 @@
 		5584946530B4CC5C00B877FE = {
 			isa = PBXGroup;
 			children = (
-				5584947030B4CC5C00B877FE /* Denoiser */,
+				55C250E730B8C0A900C36D21 /* Denoiser */,
+				5525E40330B4E1790084DB8B /* Dependencies */,
 				5584946F30B4CC5C00B877FE /* Products */,
 			);
 			sourceTree = "<group>";
@@ -73,7 +79,8 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				5584947030B4CC5C00B877FE /* Denoiser */,
+				5525E40330B4E1790084DB8B /* Dependencies */,
+				55C250E730B8C0A900C36D21 /* Denoiser */,
 			);
 			name = Denoiser;
 			packageProductDependencies = (
@@ -244,7 +251,9 @@
 		5584947630B4CC5C00B877FE /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++23";
 				CODE_SIGN_STYLE = Automatic;
+				GCC_C_LANGUAGE_STANDARD = gnu23;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
@@ -252,7 +261,10 @@
 		5584947730B4CC5C00B877FE /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++23";
 				CODE_SIGN_STYLE = Automatic;
+				GCC_C_LANGUAGE_STANDARD = gnu23;
+				GCC_OPTIMIZATION_LEVEL = 2;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;
