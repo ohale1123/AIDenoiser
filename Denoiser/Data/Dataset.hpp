@@ -22,6 +22,7 @@ struct Image {
     uint8_t channels = 0;
     
     stbi_uc* getPixel(size_t x, size_t y);
+    const stbi_uc* getPixel(size_t x, size_t y) const;
 };
 
 //Future proof for multiple stored vectors and debugging purposes
@@ -132,12 +133,18 @@ public:
     virtual ~DataView() {}
     
     void transform(const std::vector<std::unique_ptr<Transform>>& transforms);
+    void forEach(const std::function<void(const Image&)>& fn);
+    void forEach(const std::function<void(const std::vector<Image>&)>& fn);
+    
     void show() {}
     
+    //TODO: Add optional other output later (ie save noisy and clean images to a different file)
     void save();
     
     void reset() { loaded = false; batchMin = 0; batchOffset = 0; currentBatch.clear(); }
-    Image next() { return next(batchMin, batchOffset); }
+    
+    Image& next() { return next(batchMin, batchOffset); }
+    std::vector<Image>& nextBatch();
     
     void shuffle();
     size_t size() const { return sampler.size(); }
@@ -146,7 +153,7 @@ public:
     const Dataset* getData() const { return data; }
 
 private:
-    Image next(size_t& min, size_t& offset);
+    Image& next(size_t& min, size_t& offset);
     void nextBatch(size_t& min, size_t& offset);
     
     std::vector<Image> currentBatch;

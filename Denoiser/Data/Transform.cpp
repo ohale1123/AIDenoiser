@@ -1,7 +1,7 @@
 #include "Transform.hpp"
 #include "Dataset.hpp"
 
-#include "../Dependencies/stb_image.h"
+#include "../../Dependencies/stb_image.h"
 
 #include <iostream>
 #include <assert.h>

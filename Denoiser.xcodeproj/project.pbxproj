@@ -20,6 +20,7 @@
 
 /* Begin PBXFileReference section */
 		5584946E30B4CC5C00B877FE /* Denoiser */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = Denoiser; sourceTree = BUILT_PRODUCTS_DIR; };
+		55C250EF30B8C15B00C36D21 /* .gitignore */ = {isa = PBXFileReference; lastKnownFileType = text; path = .gitignore; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -52,6 +53,7 @@
 				55C250E730B8C0A900C36D21 /* Denoiser */,
 				5525E40330B4E1790084DB8B /* Dependencies */,
 				5584946F30B4CC5C00B877FE /* Products */,
+				55C250EF30B8C15B00C36D21 /* .gitignore */,
 			);
 			sourceTree = "<group>";
 		};

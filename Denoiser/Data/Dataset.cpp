@@ -5,8 +5,8 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 
-#include "../Dependencies/stb_image.h"
-#include "../Dependencies/stb_image_write.h"
+#include "../../Dependencies/stb_image.h"
+#include "../../Dependencies/stb_image_write.h"
 
 #include <filesystem>
 #include <algorithm>
@@ -20,6 +20,10 @@
 //TODO: Create tmp file using std::tmpfile();
 
 stbi_uc* Image::getPixel(size_t x, size_t y) {
+    return data.data() + channels * (y * width + x);
+}
+
+const stbi_uc* Image::getPixel(size_t x, size_t y) const {
     return data.data() + channels * (y * width + x);
 }
 
@@ -302,6 +306,25 @@ void DataView::transform(const std::vector<std::unique_ptr<Transform>>& transfor
         currentBatch.clear();
 }
 
+void DataView::forEach(const std::function<void(const Image&)>& fn) {
+    forEach([&](const std::vector<Image>& batch){
+        for (const Image& image : batch) {
+            fn(image);
+        }
+    });
+}
+
+void DataView::forEach(const std::function<void(const std::vector<Image>&)>& fn) {
+    std::vector<Image> batch;
+    
+    for (size_t i = 0; i < size(); i += maxBatchSize) {
+        size_t size_ = std::min(maxBatchSize, size() - i);
+    
+        data->map(batch, size_, i, sampler, transformed);
+        fn(batch);
+    }
+}
+
 void DataView::save() {
     if(!transformed) return;
     
@@ -320,9 +343,20 @@ void DataView::save() {
     data->flush();
 }
 
-//Copy to prevent undefined behaviour like creating a vector of next images with half in a new batch -> invalid reference
-Image DataView::next(size_t& min, size_t& offset) {
-    if (min + offset > size() - 1) throw std::runtime_error("All images have been viewed");
+std::vector<Image>& DataView::nextBatch() {
+    if (batchMin > size() - 1) batchMin = 0;
+    
+    nextBatch(batchMin, batchOffset);
+    return currentBatch;
+}
+
+Image& DataView::next(size_t& min, size_t& offset) {
+    //Wrap around to first again
+    if (min + offset > size() - 1) {
+        min = 0;
+        offset = 0;
+        nextBatch(min, offset);
+    }
     
     if (!loaded) {
         loaded = true;
