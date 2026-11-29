@@ -30,7 +30,7 @@ private:
 
 class Noise : public Transform {
 public:
-    Noise(float intensity=5.0f) : intensity(intensity), rng(device()), dist(1) {}
+    Noise(float intensity=1.0f) : intensity(intensity), rng(device()), dist(1) {}
     virtual ~Noise() {}
     
     virtual void transform(Image& image) override;
