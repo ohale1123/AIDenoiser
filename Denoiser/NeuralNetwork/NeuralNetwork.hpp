@@ -1,42 +1,70 @@
 #pragma once
 
 #include "Layer.hpp"
+#include "Optimiser.hpp"
 
 #include <memory>
 
-template <typename T>
-struct LayerInfo {
-    LayerInfo(std::unique_ptr<Layer<T>> layer, std::unique_ptr<Tensor<T>> output, std::unique_ptr<Tensor<T>> gradient) : layer(std::move(layer)), output(std::move(output)), gradient(std::move(gradient)) {}
-    
-    std::unique_ptr<Layer<T>> layer;
-    std::unique_ptr<Tensor<T>> output;
-    std::unique_ptr<Tensor<T>> gradient;
-    const Tensor<T>* input = nullptr;
-};
+class DataView;
 
 template<typename T>
 class NeuralNetwork {
 public:
-    NeuralNetwork(std::vector<LayerInfo<T>> layers);
+    NeuralNetwork(const std::vector<size_t>& inputShape) : inputShape(inputShape), shape(inputShape) {}
     
     virtual const Tensor<T>& forward(const Tensor<T>& in);
-    virtual const Tensor<T>& backward(const Tensor<T>& gradient);
+    virtual const Tensor<T>& backward(const Tensor<T>& input, const Tensor<T>& gradient);
     
-    virtual void zeroGradient();
+    template<typename LayerT, typename... Args>
+    void add(Args&&... args) {
+        layers.emplace_back(std::make_unique<LayerT>(args...));
+        
+        gradients.emplace_back(Tensor<T>(shape));
+        
+        shape = (*(layers.end()-1))->getOutputShape(shape);
+        activations.emplace_back(Tensor<T>(shape));
+        
+        auto params = (*(layers.end()-1))->getParams();
+        parameters.insert(parameters.end(), params.begin(), params.end());
+    }
+    
+    template<typename OptT, typename... Args>
+    void train(DataView& data, size_t iterations, Args&&... args) {
+        optimiser = std::make_unique<OptT>(parameters, args...);
+        learn(data, iterations);
+    }
     
     T mse(const std::vector<T>& observed, const std::vector<T>& predicted);
     T mae(const std::vector<T>& observed, const std::vector<T>& predicted);
     T r_squared(const std::vector<T>& observed, const std::vector<T>& predicted);
     
 protected:
-    std::vector<LayerInfo<T>> layers;
+    virtual void learn(DataView& trainingData, size_t iterations) = 0;
+    
+    std::unique_ptr<Optimiser> optimiser;
+    std::vector<std::unique_ptr<Layer<T>>> layers;
+    
+    std::vector<size_t> shape;
+    std::vector<size_t> inputShape;
+    
+    std::vector<Tensor<T>> activations;
+    std::vector<Tensor<T>> gradients;
+    
     std::vector<IParameter*> parameters;
 };
 
 class Denoiser : public NeuralNetwork<float> {
 public:
-    Denoiser(std::vector<LayerInfo<float>> layers) : NeuralNetwork(std::move(layers)) {}
+    Denoiser(const std::vector<size_t>& inputShape) : NeuralNetwork(inputShape) {}
     
-    void learn(class DataView& trainingData, size_t iterations, float alpha);
     void check(const Tensor<float>& input, const Tensor<float>& observed);
+    
+protected:
+    virtual void learn(DataView& trainingData, size_t iterations) override;
+    
+private:
+    void getTrainingTensors(std::vector<class Image>& images, Tensor<float>& input, Tensor<float>& observed);
+    
+    std::random_device device;
+    std::mt19937 rng;
 };

@@ -30,16 +30,14 @@ private:
 
 class Noise : public Transform {
 public:
-    Noise(float intensity=1.0f) : intensity(intensity), rng(device()), dist(1) {}
+    Noise(float samples=4.0f) : rng(device()), dist(samples, 1.0f / samples) {}
     virtual ~Noise() {}
     
     virtual void transform(Image& image) override;
     
 private:
-    float intensity;
-    
     std::random_device device;
     std::mt19937 rng;
     
-    std::exponential_distribution<> dist;
+    std::gamma_distribution<> dist;
 };

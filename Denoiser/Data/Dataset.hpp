@@ -147,7 +147,9 @@ public:
     std::vector<Image>& nextBatch();
     
     void shuffle();
+    
     size_t size() const { return sampler.size(); }
+    size_t batchSize() const { return maxBatchSize; }
     
     Dataset* getData() { return data; }
     const Dataset* getData() const { return data; }

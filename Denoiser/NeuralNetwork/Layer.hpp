@@ -77,12 +77,14 @@ public:
     virtual void update(float alpha) = 0;
     
     virtual void zeroInit() = 0;
-    virtual void heInit() = 0;
+    virtual void heInit(float scale=1.0f) = 0;
     virtual void zeroGradient() = 0;
+    
+    virtual size_t size() const = 0;
 };
 
 template<typename T>
-class Parameter {
+class Parameter : public IParameter {
 public:
     Parameter(std::vector<size_t> shape): data(shape, 0), gradient(shape, 0) {}
     virtual ~Parameter() {}
@@ -98,6 +100,8 @@ public:
     }
     
     virtual void heInit(float scale=1.0f) override {
+        static std::mt19937 rng;
+        
         const size_t fanIn = data.shape[1] * data.shape[2] * data.shape[3];
         std::normal_distribution<T> N(T(0), std::sqrt(T(2) / T(fanIn)));
         for (auto& w : data.data) w = N(rng) * scale;
@@ -107,6 +111,8 @@ public:
     virtual void zeroGradient() override {
         std::fill(gradient.data.begin(), gradient.data.end(), T(0));
     }
+    
+    virtual size_t size() const override { return data.data.size(); }
     
     Tensor<T> data;
     Tensor<T> gradient;
@@ -122,9 +128,7 @@ public:
     virtual void backward(const Tensor<T>& gIn, Tensor<T>& gOut, const Tensor<T>& output) = 0;
     
     virtual std::vector<IParameter*> getParams() { return {}; }
-    
-    virtual void zeroGradient() {}
-    virtual void update(float alpha) {}
+    virtual std::vector<size_t> getOutputShape(const std::vector<size_t>& shapeIn) = 0;
 };
 
 //Grid of px to take weighted average of center px
@@ -227,26 +231,15 @@ public:
         return { &weights, &bias };
     }
     
-    virtual void zeroGradient() override {
-        std::fill(weights.gradient.data.begin(), weights.gradient.data.end(), 0);
-        std::fill(bias.gradient.data.begin(), bias.gradient.data.end(), 0);
-    }
-    
-    virtual void update(float alpha) override {
-        for (size_t i = 0; i < weights.data.data.size(); i++) {
-            weights.data.data[i] -= alpha * weights.gradient.data[i];
-        }
-        
-        for (size_t i = 0; i < bias.data.data.size(); i++) {
-            bias.data.data[i] -= alpha * bias.gradient.data[i];
-        }
+    virtual std::vector<size_t> getOutputShape(const std::vector<size_t>& shapeIn) override {
+        auto out = shapeIn;
+        out[1] = weights.data.shape[0];
+        return out;
     }
     
 private:
     Parameter<T> weights;
     Parameter<T> bias;
-    
-    std::mt19937 rng;
     
     static constexpr size_t channelsOut = 0;
     static constexpr size_t channelsIn = 1;
@@ -283,5 +276,9 @@ public:
         for (size_t i = 0; i < gOut.data.size(); i++) {
             gIn.data[i] = input.data[i] > 0 ? gOut.data[i] : 0;
         }
+    }
+    
+    virtual std::vector<size_t> getOutputShape(const std::vector<size_t>& shapeIn) override {
+        return shapeIn;
     }
 };

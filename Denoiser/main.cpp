@@ -6,6 +6,7 @@
 #include "Data/Transform.hpp"
 
 #include "NeuralNetwork/NeuralNetwork.hpp"
+#include "NeuralNetwork/Optimiser.hpp"
 
 //Transform by reading/writing individual pngs
 void img_pass() {
@@ -30,34 +31,6 @@ void binary_pass() {
     
     v.transform(t);
 }
-
-//    transforms.push_back(std::make_unique<Crop>(100, 100, 128, 128));
-//
-//    auto data = std::make_unique<PngDataset>("/Users/olliehale/Documents/Denoiser/Denoiser/Dataset");
-
-//    std::vector<DataView> v = { data->createView() };
-//    auto binary = BinaryDataset::fromViews(v, "/Users/olliehale/TestingData/TestData", "tmp1");
-    
-//    auto views = binary->randomSplit({ 0.7f, 0.3f }, 3);
-//    views[0].transform({ std::make_unique<Noise>() });
-//
-//    PngDataset::fromViews(views, "/Users/olliehale/Documents/Denoiser/Denoiser/TestTransfer");
-
-    // Reading pngs took: 6941ms
-    // Reading binary took: 651ms
-    
-    //Tmp filesystem
-    // Reading pngs took: 4623ms
-    // Reading binary took: 425ms
-    
-//    auto now = std::chrono::high_resolution_clock::now();
-//    img_pass();
-//    std::cout << "Reading pngs took: " << duration_cast<std::chrono::milliseconds>(std::chrono::high_resolution_clock::now() - now) << std::endl;
-//
-//    auto now = std::chrono::high_resolution_clock::now();
-//    binary_pass();
-//    img_pass();
-//    std::cout << "Reading binary took: " << duration_cast<std::chrono::milliseconds>(std::chrono::high_resolution_clock::now() - now) << std::endl;
 
 class Conv : public Transform {
 public:
@@ -86,30 +59,44 @@ int main(int argc, const char * argv[]) {
 //
     auto data = std::make_unique<PngDataset>("/Users/olliehale/Documents/Denoiser/Denoiser/TestTransfer");
     std::vector<DataView> v_ = { data->createView() };
-    auto binary = BinaryDataset::fromViews(v_, "/Users/olliehale/Documents/Denoiser/Denoiser/Dataset", "tmp1");
-//
-//    auto binary = BinaryDataset("/Users/olliehale/Documents/Denoiser/Denoiser/Dataset");
-    auto train = binary->createView(8);
-    
-    std::vector<LayerInfo<float>> layers;
-    layers.push_back(LayerInfo<float>( std::make_unique<Convolution<float>>(16, 3, 3, 3), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 3, 64, 64 }) ));
-    layers.push_back(LayerInfo<float>( std::make_unique<ReLU<float>>(), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }) ));
-    layers.push_back(LayerInfo<float>( std::make_unique<Convolution<float>>(16, 16, 3, 3), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }) ));
-    layers.push_back(LayerInfo<float>( std::make_unique<ReLU<float>>(), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }) ));
-    layers.push_back(LayerInfo<float>( std::make_unique<Convolution<float>>(16, 16, 3, 3), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }) ));
-    layers.push_back(LayerInfo<float>( std::make_unique<ReLU<float>>(), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }) ));
-    layers.push_back(LayerInfo<float>( std::make_unique<Convolution<float>>(3, 16, 3, 3), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 3, 64, 64 }), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 16, 64, 64 }) ));
-//    layers.push_back(LayerInfo<float>( std::make_unique<ReLU<float>>(), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 3, 64, 64 }), std::make_unique<Tensor<float>>(std::vector<size_t>{ 8, 3, 64, 64 }) ));
-    
-    Denoiser* denoiser = new Denoiser(std::move(layers));
-    denoiser->learn(train, 2000, 0.01);
-    
-    std::cout << "Training done" << std::endl;
     
     auto ds = PngDataset("/Users/olliehale/Documents/Denoiser/Denoiser/Dataset");
     auto v = ds.createView(8);
     
-    v.transform(transforms);           
+    v.transform(transforms);
+    
+    auto binary = BinaryDataset::fromViews(v_, "/Users/olliehale/Documents/Denoiser/Denoiser/Dataset");
+//
+//    auto binary = BinaryDataset("/Users/olliehale/Documents/Denoiser/Denoiser/Dataset");
+    auto train = binary->createView(8);
+
+    Denoiser denoiser({ 8, 3, 64, 64 });
+    
+    denoiser.add<Convolution<float>>(16, 3, 3, 3);
+    denoiser.add<ReLU<float>>();
+    
+    denoiser.add<Convolution<float>>(16, 16, 3, 3);
+    denoiser.add<ReLU<float>>();
+    
+    denoiser.add<Convolution<float>>(16, 16, 3, 3);
+    denoiser.add<ReLU<float>>();
+    
+    denoiser.add<Convolution<float>>(3, 16, 3, 3, 0.001f);
+    
+//    SGD
+//    MSE: 0.00933877
+//    MAE: 0.0534726
+//    R^2: 0.582461
+//    n=300
+    
+//    MSE: 0.0102132
+//    MAE: 0.0579851
+//    R^2: 0.54101
+//    n=500
+    
+    denoiser.train<Adam<float>>(train, 500, 5e-4f);
+    
+    std::cout << "Training done" << std::endl;
     
     Tensor<float> input({ 8, 3, 64, 64 });
     
@@ -127,12 +114,12 @@ int main(int argc, const char * argv[]) {
         }
     });
     
-    auto pred = input - denoiser->forward(input);
+    auto pred = input - denoiser.forward(input);
     
     //Calculate error
-    float mse = denoiser->mse(input.data, pred.data);
-    float mae = denoiser->mae(input.data, pred.data);
-    float r_squared = denoiser->r_squared(input.data, pred.data);
+    float mse = denoiser.mse(input.data, pred.data);
+    float mae = denoiser.mae(input.data, pred.data);
+    float r_squared = denoiser.r_squared(input.data, pred.data);
     
     std::cout << "MSE: " << mse << std::endl;
     std::cout << "MAE: " << mae << std::endl;
@@ -142,12 +129,6 @@ int main(int argc, const char * argv[]) {
     
     tf.push_back(std::make_unique<Conv>(pred));
     v.transform(tf);
-    
-    delete denoiser;
-    
-//    MSE: 0.0201274
-//    MAE: 0.0950761
-//    R^2: 0.471234
     
     return 0;
 }

@@ -7,8 +7,9 @@
 #include <assert.h>
 
 void Crop::transform(Image& image) {
+    bool isCentered = x0 < 0;
     //Crop around center
-    if (x0 < 0) calculateCenterCrop(image);
+    if (isCentered) calculateCenterCrop(image);
     
     assert(x0 + w <= image.width && y0 + h <= image.height);
     
@@ -22,8 +23,10 @@ void Crop::transform(Image& image) {
     image.height = h;
     image.data = std::move(dst);
     
-    x0 = -1;
-    y0 = -1;
+    if (isCentered) {
+        x0 = -1;
+        y0 = -1;
+    }
 }
 
 void Crop::calculateCenterCrop(Image& image) {
@@ -32,7 +35,6 @@ void Crop::calculateCenterCrop(Image& image) {
 }
 
 void Noise::transform(Image& image) {
-    //The average of N independent Exp(1) variables follows a Gamma distribution with shape N and scale 1/N
     for (size_t x = 0; x < image.width; x++) {
         for (size_t y = 0; y < image.height; y++) {
             stbi_uc* pixel = image.getPixel(x, y);
@@ -40,7 +42,7 @@ void Noise::transform(Image& image) {
             auto r = dist(rng);
             
             for (unsigned i = 0; i < 3; i++) {
-                pixel[i] *= r * intensity;
+                pixel[i] = (stbi_uc)std::min(std::roundf((float)pixel[i] * r), 255.0f);
             }
         }
     }
