@@ -4,28 +4,27 @@
 #include "../Data/Transform.hpp"
 
 #include <iostream>
-#include <algorithm>
-#include <numeric>
 
-template<typename T>
-const Tensor<T>& NeuralNetwork<T>::forward(const Tensor<T>& in) {
+const Tensor& NeuralNetwork::forward(const Tensor& in) {
+    if (in.shape != inputShape) reshape(in.shape);
     auto* current = &in;
     
     for (size_t i = 0; i < layers.size(); i++) {
         layers[i]->forward(*current, activations[i]);
         current = &activations[i];
     }
-    
+        
     return *current;
 }
 
-template<typename T>
-const Tensor<T>& NeuralNetwork<T>::backward(const Tensor<T>& input, const Tensor<T>& gradient) {
+const Tensor& NeuralNetwork::backward(const Tensor& input, const Tensor& gradient) {
     auto* current = &gradient;
     
     for (size_t i = layers.size(); i-- > 0;) {
-        //Activations is the ith layers output NOT input
         const auto* in = i > 0 ? &activations[i-1] : &input;
+        
+        if (gradients[i].shape != in->shape) gradients[i] = Tensor(device, in->shape);
+        
         layers[i]->backward(*current, gradients[i], *in);
         current = &gradients[i];
     }
@@ -33,64 +32,48 @@ const Tensor<T>& NeuralNetwork<T>::backward(const Tensor<T>& input, const Tensor
     return *current;
 }
 
-template<typename T>
-T NeuralNetwork<T>::mse(const std::vector<T>& observed, const std::vector<T>& predicted) {
-    auto sum = std::inner_product(observed.begin(), observed.end(), predicted.begin(), 0.0, std::plus(),
-    [](T a, T b){
-        return (a - b) * (a - b);
-    });
+void NeuralNetwork::reshape(const std::vector<size_t>& shape) {
+    inputShape = shape;
+    auto shape_ = shape;
     
-    return sum / (T)observed.size();
-}
-
-template<typename T>
-T NeuralNetwork<T>::mae(const std::vector<T>& observed, const std::vector<T>& predicted) {
-    auto sum = std::inner_product(observed.begin(), observed.end(), predicted.begin(), 0.0, std::plus(),
-    [](T a, T b){
-        return std::abs(a - b);
-    });
-    
-    return sum / (T)observed.size();
-}
-
-template<typename T>
-T NeuralNetwork<T>::r_squared(const std::vector<T>& observed, const std::vector<T>& predicted) {
-    float mean = std::accumulate(observed.begin(), observed.end(), 0.0) / (T)observed.size();
-    
-    auto top = std::inner_product(observed.begin(), observed.end(), predicted.begin(), 0.0, std::plus(),
-    [&](T a, T b){
-        return (a - b) * (a - b);
-    });
-    
-    T bottom = 0.0;
-    
-    for (auto& value : observed) bottom += (value - mean) * (value - mean);
-    
-    return 1 - top / bottom;
+    for (size_t i = 0; i < layers.size(); i++) {
+        shape_ = layers[i]->getOutputShape(shape_);
+        activations[i] = Tensor(device, shape_);
+    }
 }
 
 //Gradient descent
 void Denoiser::learn(DataView& trainingData, size_t iterations) {
     //Unneccesary copies to input tensor optimise later
-    Tensor<float> input({ trainingData.batchSize(), inputShape[1], inputShape[2], inputShape[3] });
-    Tensor<float> observed(input.shape);
-    Tensor<float> gradient(input.shape);
+    auto input = Tensor(device, { trainingData.batchSize(), inputShape[1], inputShape[2], inputShape[3] });
+    auto observed = Tensor(device, input.shape);
+    auto gradient = Tensor(device, input.shape);
+    auto prediction = Tensor(device, input.shape);
     
     for (size_t i = 0; i < iterations; i++) {
         //Get batch from loader along with noisy images
         //For now just guassian noise to image and feed it in as target that way I can use real images without having to run the raytracer for loads of scenes
         //Run transform in here so comparisions can be made to original image
         trainingData.forEach([&, this](const std::vector<Image>& images) {
+            auto inputV = input.view<float>();
+            auto predictionV = prediction.view<float>();
+            auto gradientV = gradient.view<float>();
+            auto observedV = observed.view<float>();
+            
             //Copy batch and add noise for now
             auto noisy = images;
-            getTrainingTensors(noisy, input, observed);
-    
+            getTrainingTensors(noisy, inputV, observedV);
+            
+            auto output = this->forward(input).view<float>();
+            
             //Predict images
-            auto prediction = input - this->forward(input);
-           
+            for (size_t i = 0; i < prediction.size(); i++) {
+                predictionV[i] = inputV[i] - output[i];
+            }
+    
             //Layers output gradient
-            for (size_t i = 0; i < gradient.data.size(); i++) {
-                gradient.data[i] = -2.0 * (prediction.data[i] - observed.data[i]) / gradient.data.size();
+            for (size_t i = 0; i < prediction.size(); i++) {
+                gradientV[i] = -2.0 * (predictionV[i] - observedV[i]) / gradient.size();
             }
             
 //            std::cout << "MSE: " << mse(observed.data, prediction.data) << std::endl;
@@ -108,36 +91,37 @@ void Denoiser::learn(DataView& trainingData, size_t iterations) {
     }
 }
 
-void Denoiser::check(const Tensor<float>& input, const Tensor<float>& observed) {
+void Denoiser::check(const TensorView<float>& input, const TensorView<float>& observed, const TensorView<float>& prediction) {
     auto* p = (*(layers.end() - 1)).get();
-    auto* layer = (Convolution<float>*)p;
+    auto* layer = (Convolution*)p;
     
-    std::vector<float> analytic = layer->weights.gradient.data;
-
+    auto data = layer->weights.data.view<float>();
+    auto gradient = layer->weights.gradient.view<float>();
+    
     for (size_t k : { 43, 15, 0, 12, 54, 8, 32 }) {
-        float tmp = layer->weights.data.data[k];
+        float tmp = data[k];
         float h = 0.5e-3f;
         
-        layer->weights.data.data[k] = tmp + h;
-        float Lp = mse(observed.data, (input - forward(input)).data);
+        data[k] = tmp + h;
+        float Lp = mse(observed.get(), prediction.get(), prediction.tensor().size());
 
-        layer->weights.data.data[k] = tmp - h;
-        float Lm = mse(observed.data, (input - forward(input)).data);
+        data[k] = tmp - h;
+        float Lm = mse(observed.get(), prediction.get(), prediction.tensor().size());
 
-        layer->weights.data.data[k] = tmp;
+        data[k] = tmp;
         
         float numeric = (Lp - Lm) / (2 * h);
-        float rel = std::abs(numeric - layer->weights.gradient.data[k]) / std::max({std::abs(numeric), std::abs(analytic[k]), 1.0e-12f});
-        std::cout << "w[" << k << "]: APPROX: " << numeric << ", BACKPASS: " << analytic[k] << ", ERROR: " << rel << std::endl;
+        float rel = std::abs(numeric - data[k]) / std::max({std::abs(numeric), std::abs(gradient[k]), 1.0e-12f});
+        std::cout << "w[" << k << "]: APPROX: " << numeric << ", BACKPASS: " << gradient[k] << ", ERROR: " << rel << std::endl;
     }
 }
 
-void Denoiser::getTrainingTensors(std::vector<Image>& images, Tensor<float>& input, Tensor<float>& observed) {
+void Denoiser::getTrainingTensors(std::vector<Image>& images, TensorView<float>& input, TensorView<float>& observed) {
      for (size_t i = 0; i < images.size(); i++) {
-         std::uniform_int_distribution<> distX(0, images[i].width - 64);
-         std::uniform_int_distribution<> distY(0, images[i].height - 64);
+         std::uniform_int_distribution<> distX(0, images[i].width - inputShape[3]);
+         std::uniform_int_distribution<> distY(0, images[i].height - inputShape[2]);
          
-         Crop c(64, 64, distX(rng), distY(rng));
+         Crop c(inputShape[3], inputShape[2], distX(rng), distY(rng));
          c.transform(images[i]);
          
          for (size_t y = 0; y < images[i].height; y++) {
@@ -166,7 +150,3 @@ void Denoiser::getTrainingTensors(std::vector<Image>& images, Tensor<float>& inp
          }
      }
 }
-
-//Add other types later like a low-p one for testing quickly
-template class NeuralNetwork<float>;
-template class NeuralNetwork<double>;

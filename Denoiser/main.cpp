@@ -8,6 +8,8 @@
 #include "NeuralNetwork/NeuralNetwork.hpp"
 #include "NeuralNetwork/Optimiser.hpp"
 
+#include "Device/CpuDevice.hpp"
+
 //Transform by reading/writing individual pngs
 void img_pass() {
     auto data = std::make_unique<PngDataset>("/Users/olliehale/Documents/Denoiser/Denoiser/Dataset");
@@ -34,27 +36,28 @@ void binary_pass() {
 
 class Conv : public Transform {
 public:
-    Conv(const Tensor<float>& pred) : pred(pred) {}
+    Conv(const Tensor& pred) : pred(pred) {}
     virtual ~Conv() = default;
     
     virtual void transform(Image& img) override {
+        auto v = pred.view<float>();
         for (size_t y = 0; y < pred.shape[2]; y++)
             for (size_t x = 0; x < pred.shape[3]; x++)
                 for (size_t ch = 0; ch < pred.shape[1]; ch++){
                     auto* px = img.getPixel(x, y);
                     
-                    px[ch] = std::clamp(pred[img_v, ch, y, x], 0.0f, 1.0f) * 255.0f;
+                    px[ch] = std::clamp(v[img_v, ch, y, x], 0.0f, 1.0f) * 255.0f;
                 }
         ++img_v;
     }
     
-    const Tensor<float>& pred;
+    const Tensor& pred;
     size_t img_v = 0;
 };
 
 int main(int argc, const char * argv[]) {
     std::vector<std::unique_ptr<Transform>> transforms;
-    transforms.push_back(std::make_unique<Crop>(64, 64));
+    transforms.push_back(std::make_unique<Crop>(560, 510));
     transforms.push_back(std::make_unique<Noise>());
 //
     auto data = std::make_unique<PngDataset>("/Users/olliehale/Documents/Denoiser/Denoiser/TestTransfer");
@@ -70,18 +73,19 @@ int main(int argc, const char * argv[]) {
 //    auto binary = BinaryDataset("/Users/olliehale/Documents/Denoiser/Denoiser/Dataset");
     auto train = binary->createView(8);
 
-    Denoiser denoiser({ 8, 3, 64, 64 });
+    std::unique_ptr<Device> device(new CpuDevice<float>());
+    Denoiser denoiser(device.get(), { 8, 3, 128, 128 });
     
-    denoiser.add<Convolution<float>>(16, 3, 3, 3);
-    denoiser.add<ReLU<float>>();
+    denoiser.add<Convolution>(16, 3, 3, 3);
+    denoiser.add<ReLU>();
     
-    denoiser.add<Convolution<float>>(16, 16, 3, 3);
-    denoiser.add<ReLU<float>>();
+    denoiser.add<Convolution>(16, 16, 3, 3);
+    denoiser.add<ReLU>();
     
-    denoiser.add<Convolution<float>>(16, 16, 3, 3);
-    denoiser.add<ReLU<float>>();
+    denoiser.add<Convolution>(16, 16, 3, 3);
+    denoiser.add<ReLU>();
     
-    denoiser.add<Convolution<float>>(3, 16, 3, 3, 0.001f);
+    denoiser.add<Convolution>(3, 16, 3, 3, 0.001f);
     
 //    SGD
 //    MSE: 0.00933877
@@ -93,12 +97,19 @@ int main(int argc, const char * argv[]) {
 //    MAE: 0.0579851
 //    R^2: 0.54101
 //    n=500
+
+//    ADAMS
+//    MSE: 0.0130608
+//    MAE: 0.0533363
+//    R^2: 0.813287
+//    n=500
     
-    denoiser.train<Adam<float>>(train, 500, 5e-4f);
+    denoiser.train<Adam>(train, 10, 5e-4f);
     
     std::cout << "Training done" << std::endl;
     
-    Tensor<float> input({ 8, 3, 64, 64 });
+    Tensor input(device.get(), { 8, 3, 510, 560 });
+    auto inputV = input.view<float>();
     
     v.forEach([&](const std::vector<Image>& noisy) {
         for (size_t i = 0; i < noisy.size(); i++) {
@@ -106,20 +117,26 @@ int main(int argc, const char * argv[]) {
                 for (size_t x = 0; x < noisy[i].width; x++) {
                     const stbi_uc* px = noisy[i].getPixel(x, y);
                     
-                    input[i, 0, y, x] = px[0] / 255.0f;
-                    input[i, 1, y, x] = px[1] / 255.0f;
-                    input[i, 2, y, x] = px[2] / 255.0f;
+                    inputV[i, 0, y, x] = px[0] / 255.0f;
+                    inputV[i, 1, y, x] = px[1] / 255.0f;
+                    inputV[i, 2, y, x] = px[2] / 255.0f;
                 }
             }
         }
     });
     
-    auto pred = input - denoiser.forward(input);
+    Tensor pred(device.get(), { 8, 3, 510, 560 });
+    auto predV = pred.view<float>();
+    
+    auto output = denoiser.forward(input).view<float>();
+    for (size_t i = 0; i < pred.size(); i++) {
+        predV[i] = inputV[i] - output[i];
+    }
     
     //Calculate error
-    float mse = denoiser.mse(input.data, pred.data);
-    float mae = denoiser.mae(input.data, pred.data);
-    float r_squared = denoiser.r_squared(input.data, pred.data);
+    float mse = denoiser.mse(inputV.get(), predV.get(), pred.size());
+    float mae = denoiser.mae(inputV.get(), predV.get(), pred.size());
+    float r_squared = denoiser.r_squared(inputV.get(), predV.get(), pred.size());
     
     std::cout << "MSE: " << mse << std::endl;
     std::cout << "MAE: " << mae << std::endl;

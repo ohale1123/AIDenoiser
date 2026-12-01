@@ -2,22 +2,23 @@
 
 #include <vector>
 
-class IParameter;
+class Parameter;
+class Tensor;
 
 class Optimiser {
 public:
-    Optimiser(const std::vector<IParameter*>& params) : params(params) {}
+    Optimiser(const std::vector<Parameter*>& params) : params(params) {}
     virtual ~Optimiser() {}
     
     virtual void update() = 0;
     
 protected:
-    std::vector<IParameter*> params;
+    std::vector<Parameter*> params;
 };
 
 class SGD : public Optimiser {
 public:
-    SGD(const std::vector<IParameter*>& params, float alpha) : Optimiser(params), alpha(alpha) {}
+    SGD(const std::vector<Parameter*>& params, float alpha) : Optimiser(params), alpha(alpha) {}
     virtual ~SGD() {}
     
     virtual void update() override;
@@ -25,20 +26,19 @@ private:
     float alpha;
 };
 
-template<typename T>
 class Adam : public Optimiser {
 public:
-    Adam(const std::vector<IParameter*>& params, float alpha, T beta1=T(0.99), T beta2=T(0.999));
+    Adam(const std::vector<Parameter*>& params, float alpha, float beta1=0.9f, float beta2=0.999f);
     
     virtual void update() override;
 private:
     float alpha;
     
-    T beta1;
-    T beta2;
+    float beta1;
+    float beta2;
     
     size_t i = 0;
     
-    std::vector<std::vector<T>> momentum;
-    std::vector<std::vector<T>> stepSize;
+    std::vector<Tensor> momentum;
+    std::vector<Tensor> stepSize;
 };
