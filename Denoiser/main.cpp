@@ -1,7 +1,5 @@
 #include <iostream>
 
-#include <chrono>
-
 #include "Data/Dataset.hpp"
 #include "Data/Transform.hpp"
 
@@ -76,16 +74,30 @@ int main(int argc, const char * argv[]) {
     std::unique_ptr<Device> device(new CpuDevice<float>());
     Denoiser denoiser(device.get(), { 8, 3, 128, 128 });
     
-    denoiser.add<Convolution>(16, 3, 3, 3);
+    denoiser.add<Convolution>(32, 3, 3, 3);
     denoiser.add<ReLU>();
     
-    denoiser.add<Convolution>(16, 16, 3, 3);
+    denoiser.add<Convolution>(32, 32, 3, 3, 2);
     denoiser.add<ReLU>();
     
-    denoiser.add<Convolution>(16, 16, 3, 3);
+    denoiser.add<Convolution>(32, 32, 3, 3, 4);
     denoiser.add<ReLU>();
     
-    denoiser.add<Convolution>(3, 16, 3, 3, 0.001f);
+    denoiser.add<Convolution>(32, 32, 3, 3, 8);
+    denoiser.add<ReLU>();
+    
+    denoiser.add<Convolution>(32, 32, 3, 3);
+    denoiser.add<ReLU>();
+    
+    denoiser.add<Convolution>(3, 32, 3, 3, 1, 0.001f);
+    
+//    Prepping data took: 12ms
+//    Forward pass took: 2453ms
+//    Backward pass took: 5959ms
+    
+//    Prepping data took: 10ms
+//    Forward pass took: 115ms
+//    Backward pass took: 925ms
     
 //    SGD
 //    MSE: 0.00933877
@@ -104,7 +116,7 @@ int main(int argc, const char * argv[]) {
 //    R^2: 0.813287
 //    n=500
     
-    denoiser.train<Adam>(train, 10, 5e-4f);
+    denoiser.train<Adam>(train, 2000, 5e-4f);
     
     std::cout << "Training done" << std::endl;
     
@@ -132,15 +144,6 @@ int main(int argc, const char * argv[]) {
     for (size_t i = 0; i < pred.size(); i++) {
         predV[i] = inputV[i] - output[i];
     }
-    
-    //Calculate error
-    float mse = denoiser.mse(inputV.get(), predV.get(), pred.size());
-    float mae = denoiser.mae(inputV.get(), predV.get(), pred.size());
-    float r_squared = denoiser.r_squared(inputV.get(), predV.get(), pred.size());
-    
-    std::cout << "MSE: " << mse << std::endl;
-    std::cout << "MAE: " << mae << std::endl;
-    std::cout << "R^2: " << r_squared << std::endl;
     
     std::vector<std::unique_ptr<Transform>> tf;
     

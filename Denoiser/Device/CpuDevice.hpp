@@ -15,9 +15,9 @@ public:
     
     virtual void wait() override {}
     
-    virtual void convForward(const Tensor& tInput, const Tensor& tWeights, const Tensor& tBias, Tensor& tOutput) override;
-    virtual void convBackward(const Tensor& tGOut, Tensor& tGIn, const Tensor& tWeights) override;
-    virtual void convBackwardParams(const Tensor& tGOut, const Tensor& tInput, Tensor& tGWeights, Tensor& tGBias) override;
+    virtual void convForward(const Tensor& tInput, const Tensor& tWeights, const Tensor& tBias, Tensor& tOutput, int64_t dilation) override;
+    virtual void convBackward(const Tensor& tGOut, Tensor& tGIn, const Tensor& tWeights, int64_t dilation) override;
+    virtual void convBackwardParams(const Tensor& tGOut, const Tensor& tInput, Tensor& tGWeights, Tensor& tGBias, int64_t dilation) override;
     
     virtual void ReLUForward(const Tensor& tInput, Tensor& tOutput) override;
     virtual void ReLUBackward(const Tensor& tGOut, Tensor& tGIn, const Tensor& tInput) override;

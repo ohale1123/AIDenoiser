@@ -20,10 +20,10 @@ public:
     
     virtual std::unique_ptr<Buffer> allocate(size_t size) = 0;
     virtual void wait() = 0;
-    
-    virtual void convForward(const Tensor& input, const Tensor& weights, const Tensor& bias, Tensor& output) = 0;
-    virtual void convBackward(const Tensor& tGOut, Tensor& tGIn, const Tensor& tWeights) = 0;
-    virtual void convBackwardParams(const Tensor& tGOut, const Tensor& tInput, Tensor& tGWeights, Tensor& tGBias) = 0;
+
+    virtual void convForward(const Tensor& input, const Tensor& weights, const Tensor& bias, Tensor& output, int64_t dilation) = 0;
+    virtual void convBackward(const Tensor& tGOut, Tensor& tGIn, const Tensor& tWeights, int64_t dilation) = 0;
+    virtual void convBackwardParams(const Tensor& tGOut, const Tensor& tInput, Tensor& tGWeights, Tensor& tGBias, int64_t dilation) = 0;
     
     virtual void ReLUForward(const Tensor& tInput, Tensor& tOutput) = 0;
     virtual void ReLUBackward(const Tensor& tGOut, Tensor& tGIn, const Tensor& tInput) = 0;

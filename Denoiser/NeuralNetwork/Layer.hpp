@@ -51,7 +51,7 @@ protected:
 
 class Convolution : public Layer {
 public:
-    Convolution(Device* device, size_t channelsOut, size_t channelsIn, size_t height, size_t width, float scale=1.0f) : Layer(device),
+    Convolution(Device* device, size_t channelsOut, size_t channelsIn, size_t height, size_t width, int64_t dilation=1, float scale=1.0f) : Layer(device), dilation(dilation),
     weights(device, {
         channelsOut,
         channelsIn,
@@ -68,13 +68,13 @@ public:
     //Take kernal and apply to each px (The layers 'prediction')
     //[Images, Channels, h, w]
     virtual void forward(const Tensor& in, Tensor& out) override {
-        device->convForward(in, weights.data, bias.data, out);
+        device->convForward(in, weights.data, bias.data, out, dilation);
     }
     
     //Chain rule to calculate input gradient given input x using the output gradient y
     virtual void backward(const Tensor& gOut, Tensor& gIn, const Tensor& input) override {
-        device->convBackward(gOut, gIn, weights.data);
-        device->convBackwardParams(gOut, input, weights.gradient, bias.gradient);
+        device->convBackward(gOut, gIn, weights.data, dilation);
+        device->convBackwardParams(gOut, input, weights.gradient, bias.gradient, dilation);
     }
 
     virtual std::vector<Parameter*> getParams() override {
@@ -95,10 +95,7 @@ private:
     Parameter weights;
     Parameter bias;
     
-    static constexpr size_t channelsOut = 0;
-    static constexpr size_t channelsIn = 1;
-    static constexpr size_t height = 2;
-    static constexpr size_t width = 3;
+    int64_t dilation;
     
     friend class Denoiser;
 };

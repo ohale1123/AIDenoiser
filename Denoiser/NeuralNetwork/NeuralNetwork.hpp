@@ -94,7 +94,7 @@ class Denoiser : public NeuralNetwork {
 public:
     Denoiser(Device* device, const std::vector<size_t>& inputShape) : NeuralNetwork(device, inputShape), rng(dev()) {}
     
-    void check(const TensorView<float>& input, const TensorView<float>& observed, const TensorView<float>& prediction);
+    void check(const Tensor& input, const Tensor& observed, Tensor& prediction);
     
 protected:
     virtual void learn(DataView& trainingData, size_t iterations) override;

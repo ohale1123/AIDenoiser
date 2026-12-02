@@ -3,6 +3,8 @@
 #include "../Data/Dataset.hpp"
 #include "../Data/Transform.hpp"
 
+#include <chrono>
+
 #include <iostream>
 
 const Tensor& NeuralNetwork::forward(const Tensor& in) {
@@ -60,10 +62,14 @@ void Denoiser::learn(DataView& trainingData, size_t iterations) {
             auto gradientV = gradient.view<float>();
             auto observedV = observed.view<float>();
             
+//            auto now = std::chrono::system_clock::now();
             //Copy batch and add noise for now
             auto noisy = images;
             getTrainingTensors(noisy, inputV, observedV);
             
+//            std::cout << "Prepping data took: " << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now() - now) << std::endl;
+            
+//            now = std::chrono::system_clock::now();
             auto output = this->forward(input).view<float>();
             
             //Predict images
@@ -76,43 +82,71 @@ void Denoiser::learn(DataView& trainingData, size_t iterations) {
                 gradientV[i] = -2.0 * (predictionV[i] - observedV[i]) / gradient.size();
             }
             
-//            std::cout << "MSE: " << mse(observed.data, prediction.data) << std::endl;
+//            std::cout << "Forward pass took: " << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now() - now) << std::endl;
+            
+//            now = std::chrono::system_clock::now();
             
             //Calculate gradients with backwards pass
             for (auto param : this->parameters) param->zeroGradient();
             this->backward(input, gradient);
             
-            //Numeric solution to check backward pass works
-//            this->check(input, observed);
+//            std::cout << "Backward pass took: " << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now() - now) << std::endl;
             
-            //Update params
-            this->optimiser->update();
+            //Numeric solution to check backward pass works
+//            this->check(input, observed, prediction);
+            
+            if (i % 100 == 0) {
+                //Calculate error
+                float mse_ = mse(observedV.get(), predictionV.get(), prediction.size());
+                float mae_ = mae(observedV.get(), predictionV.get(), prediction.size());
+                float r_squared_ = r_squared(observedV.get(), predictionV.get(), prediction.size());
+                
+                std::cout << "MSE: " << mse_ << std::endl;
+                std::cout << "MAE: " << mae_ << std::endl;
+                std::cout << "R^2: " << r_squared_ << std::endl;
+            }
+                
+                //Update params
+                this->optimiser->update();
         });
     }
 }
 
-void Denoiser::check(const TensorView<float>& input, const TensorView<float>& observed, const TensorView<float>& prediction) {
+void Denoiser::check(const Tensor& input, const Tensor& observed, Tensor& prediction) {
     auto* p = (*(layers.end() - 1)).get();
     auto* layer = (Convolution*)p;
     
     auto data = layer->weights.data.view<float>();
     auto gradient = layer->weights.gradient.view<float>();
     
+    auto predictionV = prediction.view<float>();
+    auto observedV = observed.view<float>();
+    auto inputV = input.view<float>();
+    
+    auto getLoss = [&]() {
+        auto output = this->forward(input).view<float>();
+        for (size_t i = 0; i < prediction.size(); i++) {
+            predictionV[i] = inputV[i] - output[i];
+        }
+        return mse(observedV.get(), predictionV.get(), prediction.size());
+    };
+
+    
     for (size_t k : { 43, 15, 0, 12, 54, 8, 32 }) {
         float tmp = data[k];
         float h = 0.5e-3f;
         
         data[k] = tmp + h;
-        float Lp = mse(observed.get(), prediction.get(), prediction.tensor().size());
+        float Lp = getLoss();
 
         data[k] = tmp - h;
-        float Lm = mse(observed.get(), prediction.get(), prediction.tensor().size());
+        float Lm = getLoss();
 
         data[k] = tmp;
         
         float numeric = (Lp - Lm) / (2 * h);
-        float rel = std::abs(numeric - data[k]) / std::max({std::abs(numeric), std::abs(gradient[k]), 1.0e-12f});
-        std::cout << "w[" << k << "]: APPROX: " << numeric << ", BACKPASS: " << gradient[k] << ", ERROR: " << rel << std::endl;
+        float error = std::abs(numeric - gradient[k]) / std::max({std::abs(numeric), std::abs(gradient[k]), 1.0e-12f});
+        std::cout << "WEIGHTS[" << k << "]: APPROX: " << numeric << ", BACKPASS: " << gradient[k] << ", ERROR: " << error << std::endl;
     }
 }
 

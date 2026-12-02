@@ -3,6 +3,8 @@
 #include "Buffer.hpp"
 #include "../NeuralNetwork/Tensor.hpp"
 
+#include <numeric>
+
 template<typename T>
 std::unique_ptr<Buffer> CpuDevice<T>::allocate(size_t size) {
     return std::unique_ptr<Buffer>(new CpuBuffer(this, size));
@@ -11,8 +13,7 @@ std::unique_ptr<Buffer> CpuDevice<T>::allocate(size_t size) {
 template<typename T>
 void CpuDevice<T>::multithread(size_t split, const std::function<void(size_t, size_t)>& fn) {
     size_t threads = std::min<size_t>(maxThreads, split);
-    pool.clear();
-    
+
     //Overestimate so min can clamp the last value down if needed
     size_t tasksPerThread = (split + 1) / threads;
     
@@ -27,7 +28,7 @@ void CpuDevice<T>::multithread(size_t split, const std::function<void(size_t, si
 }
 
 template<typename T>
-void CpuDevice<T>::convForward(const Tensor& tInput, const Tensor& tWeights, const Tensor& tBias, Tensor& tOutput) {
+void CpuDevice<T>::convForward(const Tensor& tInput, const Tensor& tWeights, const Tensor& tBias, Tensor& tOutput, int64_t dilation) {
     auto input = tInput.view<T>();
     auto weights = tWeights.view<T>();
     auto bias = tBias.view<T>();
@@ -35,10 +36,11 @@ void CpuDevice<T>::convForward(const Tensor& tInput, const Tensor& tWeights, con
     
     size_t channelsOut = tOutput.shape[1];
     size_t channelsIn = tInput.shape[1];
-    size_t height = tInput.shape[2];
-    size_t width = tInput.shape[3];
     
     //Negatives must be dealt with so using signed data type
+    long height = tInput.shape[2];
+    long width = tInput.shape[3];
+    
     long kernalHeight = tWeights.shape[2];
     long kernalWidth = tWeights.shape[3];
     
@@ -46,24 +48,34 @@ void CpuDevice<T>::convForward(const Tensor& tInput, const Tensor& tWeights, con
         for (size_t image = start; image < end; image++) {
             //For each output feature
             for (size_t channelOut = 0; channelOut < channelsOut; channelOut++) {
-                //For each pixel in each input feature
-                for (size_t y = 0; y < height; y++) {
-                    for (size_t x = 0; x < width; x++) {
-                        //For each input feature
-                        T sum = bias[channelOut];
-                        for (size_t channelIn = 0; channelIn < channelsIn; channelIn++) {
-                            for (long dy = 0; dy < kernalHeight; dy++) {
-                                for (long dx = 0; dx < kernalWidth; dx++) {
-                                    long kernalX = x + dx - kernalWidth / 2;
-                                    long kernalY = y + dy - kernalHeight / 2;
-                                    
-                                    if (kernalX < 0 || kernalX >= width || kernalY < 0 || kernalY >= height) continue;
-                                    
-                                    sum += weights[channelOut, channelIn, dy, dx] * input[image, channelIn, kernalY, kernalX];
+                T* imgOut = output.get() + (image * channelsOut + channelOut) * height * width;
+                std::fill(imgOut, imgOut + height * width, bias[channelOut]);
+                for (size_t channelIn = 0; channelIn < channelsIn; channelIn++) {
+                    const T* imgIn = input.get() + (image * channelsIn + channelIn) * height * width;
+            
+                    for (long dy = 0; dy < kernalHeight; dy++) {
+                        for (long dx = 0; dx < kernalWidth; dx++) {
+                            T weight = weights[channelOut, channelIn, dy, dx];
+                            
+                            long kernalX = (dx - kernalWidth / 2) * dilation;
+                            long kernalY = (dy - kernalHeight / 2) * dilation;
+                            
+                            long startY = std::max(0L, -kernalY);
+                            long startX = std::max(0L, -kernalX);
+                            
+                            long endY = std::min(height, height - kernalY);
+                            long endX = std::min(width, width - kernalX);
+                            
+                            //Try and sweep each row
+                            for (long y = startY; y < endY; y++) {
+                                T* rowOut = imgOut + y * width;
+                                const T* rowIn = imgIn + (y + kernalY) * width;
+                                
+                                for (long x = startX; x < endX; x++) {
+                                    rowOut[x] += weight * rowIn[x + kernalX];
                                 }
                             }
                         }
-                        output[image, channelOut, y, x] = sum;
                     }
                 }
             }
@@ -72,15 +84,16 @@ void CpuDevice<T>::convForward(const Tensor& tInput, const Tensor& tWeights, con
 }
 
 template<typename T>
-void CpuDevice<T>::convBackward(const Tensor& tGOut, Tensor& tGIn, const Tensor& tWeights) {
+void CpuDevice<T>::convBackward(const Tensor& tGOut, Tensor& tGIn, const Tensor& tWeights, int64_t dilation) {
     auto gOut = tGOut.view<T>();
     auto gIn = tGIn.view<T>();
     auto weights = tWeights.view<T>();
     
     size_t channelsOut = tGOut.shape[1];
     size_t channelsIn = tGIn.shape[1];
-    size_t height = tGOut.shape[2];
-    size_t width = tGOut.shape[3];
+    
+    long height = tGOut.shape[2];
+    long width = tGOut.shape[3];
     
     long kernalHeight = tWeights.shape[2];
     long kernalWidth = tWeights.shape[3];
@@ -92,19 +105,29 @@ void CpuDevice<T>::convBackward(const Tensor& tGOut, Tensor& tGIn, const Tensor&
         for (size_t image = start; image < end; image++) {
             //For each output feature
             for (size_t channelOut = 0; channelOut < channelsOut; channelOut++) {
-                //For each pixel in each input feature
-                for (size_t y = 0; y < height; y++) {
-                    for (size_t x = 0; x < width; x++) {
-                        //For each input feature
-                        for (size_t channelIn = 0; channelIn < channelsIn; channelIn++) {
-                            for (long dy = 0; dy < kernalHeight; dy++) {
-                                for (long dx = 0; dx < kernalWidth; dx++) {
-                                    long kernalX = x + dx - kernalWidth / 2;
-                                    long kernalY = y + dy - kernalHeight / 2;
-                                    
-                                    if (kernalX < 0 || kernalX >= width || kernalY < 0 || kernalY >= height) continue;
-                                    
-                                    gIn[image, channelIn, kernalY, kernalX] += gOut[image, channelOut, y, x] * weights[channelOut, channelIn, dy, dx];
+                const T* channelOut_ = gOut.get() + (image * channelsOut + channelOut) * height * width;
+                for (size_t channelIn = 0; channelIn < channelsIn; channelIn++) {
+                    T* channelIn_ = gIn.get() + (image * channelsIn + channelIn) * height * width;
+            
+                    for (long dy = 0; dy < kernalHeight; dy++) {
+                        for (long dx = 0; dx < kernalWidth; dx++) {
+                            T weight = weights[channelOut, channelIn, dy, dx];
+                            
+                            long kernalX = (dx - kernalWidth / 2) * dilation;
+                            long kernalY = (dy - kernalHeight / 2) * dilation;
+                            
+                            long startY = std::max(0L, -kernalY);
+                            long startX = std::max(0L, -kernalX);
+                            
+                            long endY = std::min(height, height - kernalY);
+                            long endX = std::min(width, width - kernalX);
+                            
+                            for (long y = startY; y < endY; y++) {
+                                const T* rowOut = channelOut_ + y * width;
+                                T* rowIn = channelIn_ + (y + kernalY) * width;
+                                
+                                for (long x = startX; x < endX; x++) {
+                                    rowIn[x + kernalX] += weight * rowOut[x];
                                 }
                             }
                         }
@@ -116,16 +139,18 @@ void CpuDevice<T>::convBackward(const Tensor& tGOut, Tensor& tGIn, const Tensor&
 }
 
 template<typename T>
-void CpuDevice<T>::convBackwardParams(const Tensor& tGOut, const Tensor& tInput, Tensor& tGWeights, Tensor& tGBias) {
+void CpuDevice<T>::convBackwardParams(const Tensor& tGOut, const Tensor& tInput, Tensor& tGWeights, Tensor& tGBias, int64_t dilation) {
     auto gOut = tGOut.view<T>();
     auto gWeights = tGWeights.view<T>();
     auto gBias = tGBias.view<T>();
     auto input = tInput.view<T>();
     
     size_t images = tGOut.shape[0];
+    size_t channelsOut = tGOut.shape[1];
     size_t channelsIn = tInput.shape[1];
-    size_t height = tGOut.shape[2];
-    size_t width = tGOut.shape[3];
+
+    long height = tGOut.shape[2];
+    long width = tGOut.shape[3];
     
     long kernalHeight = tGWeights.shape[2];
     long kernalWidth = tGWeights.shape[3];
@@ -134,22 +159,35 @@ void CpuDevice<T>::convBackwardParams(const Tensor& tGOut, const Tensor& tInput,
         for (size_t channelOut = start; channelOut < end; channelOut++) {
             //For each output feature
             for (size_t image = 0; image < images; image++) {
-                //For each pixel in each input feature
-                for (size_t y = 0; y < height; y++) {
-                    for (size_t x = 0; x < width; x++) {
-                        //For each input feature
-                        gBias[channelOut] += gOut[image, channelOut, y, x];
-                        for (size_t channelIn = 0; channelIn < channelsIn; channelIn++) {
-                            for (long dy = 0; dy < kernalHeight; dy++) {
-                                for (long dx = 0; dx < kernalWidth; dx++) {
-                                    long kernalX = x + dx - kernalWidth / 2;
-                                    long kernalY = y + dy - kernalHeight / 2;
-                                    
-                                    if (kernalX < 0 || kernalX >= width || kernalY < 0 || kernalY >= height) continue;
-                                    
-                                    gWeights[channelOut, channelIn, dy, dx] += gOut[image, channelOut, y, x] * input[image, channelIn, kernalY, kernalX];
+                const T* channelOut_ = gOut.get() + (image * channelsOut + channelOut) * height * width;
+                gBias[channelOut] += std::accumulate(channelOut_, channelOut_ + width * height, T(0));
+                
+                for (size_t channelIn = 0; channelIn < channelsIn; channelIn++) {
+                    const T* channelIn_ = input.get() + (image * channelsIn + channelIn) * height * width;
+            
+                    for (long dy = 0; dy < kernalHeight; dy++) {
+                        for (long dx = 0; dx < kernalWidth; dx++) {
+                            long kernalX = (dx - kernalWidth / 2) * dilation;
+                            long kernalY = (dy - kernalHeight / 2) * dilation;
+                            
+                            long startY = std::max(0L, -kernalY);
+                            long startX = std::max(0L, -kernalX);
+                            
+                            long endY = std::min(height, height - kernalY);
+                            long endX = std::min(width, width - kernalX);
+                            
+                            T sum(0);
+                            //Sweep each row
+                            for (long y = startY; y < endY; y++) {
+                                const T* rowOut = channelOut_ + y * width;
+                                const T* rowIn = channelIn_ + (y + kernalY) * width;
+                                
+                                for (long x = startX; x < endX; x++) {
+                                    sum += rowOut[x] * rowIn[x + kernalX];
                                 }
                             }
+                            
+                            gWeights[channelOut, channelIn, dy, dx] += sum;
                         }
                     }
                 }
