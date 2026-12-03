@@ -11,12 +11,19 @@ It has the following features:
 
 Coming soon: GPU support, a U-Net architecture and ability to save network weights to file.
 
-# 👀 Examples
+# 👀 Examples - Before vs After
 
+Note: this has been run with a small kernel size hence the patches present. I have increased the view for each layer with dilation but better examples coming. This is after 2000 training iterations of the CNN in main.cpp.
 
+<p align="center">
+  <img src="DenoiserImages/Inputs/2.png" width="45%">
+  <img src="DenoiserImages/Outputs/2.png" width="45%">
+</p>
 
-Note: this has been run with a small kernel size for 2000 iterations hence the patches present. 
-I have increased the view with dilation but better examples coming.
+<p align="center">
+  <img src="DenoiserImages/Inputs/4.png" width="45%">
+  <img src="DenoiserImages/Outputs/4.png" width="45%">
+</p>
 
 # 📚 Libraries and dependancies
 
