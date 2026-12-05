@@ -13,7 +13,7 @@ It has the following features:
 
 ## 👀 Examples
 
-Note: this has been run with a small kernel size hence the patches present. I have increased the view for each layer with dilation but better examples coming. This is after 2000 training iterations of the CNN in main.cpp. The before is a rendered image with artificial noise added. Output images are cropped before predictions are made.
+Note: this has been run with a small kernel size hence the patches present. I have increased the view for each layer with dilation but better examples coming. The before is a rendered image with artificial noise added. Output images are cropped before predictions are made.
 
 | Before | After |
 |--|--|
